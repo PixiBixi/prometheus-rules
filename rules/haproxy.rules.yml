@@ -11,16 +11,24 @@
         group by (job, instance) (up{job=~".*haproxy.*"} == 0)
         or
         (
-          group by (job, instance) (last_over_time(up{job=~".*haproxy.*"}[1h]))
+          group by (job, instance) (last_over_time(up{job=~".*haproxy.*", pod=""}[1h]))
           unless
-          group by (job, instance) (last_over_time(up{job=~".*haproxy.*"}[5m]))
+          group by (job, instance) (last_over_time(up{job=~".*haproxy.*", pod=""}[5m]))
+        )
+        or
+        # On Kubernetes a rollout or a scale-down removes pods for good: only
+        # the whole job vanishing is an outage.
+        (
+          group by (job, namespace) (last_over_time(up{job=~".*haproxy.*", pod!=""}[1h]))
+          unless
+          group by (job, namespace) (last_over_time(up{job=~".*haproxy.*", pod!=""}[5m]))
         )
       for: 5m
       labels:
         severity: critical
       annotations:
-        summary: "HAProxy scrape target down - {{ $labels.job }} @ {{ $labels.instance }}"
-        description: "{{ $labels.job }} @ {{ $labels.instance }} has been down for more than 5 minutes"
+        summary: "HAProxy scrape target down - {{ $labels.job }} @ {{ if $labels.instance }}{{ $labels.instance }}{{ else }}{{ $labels.namespace }} (all pods){{ end }}"
+        description: "{{ $labels.job }} @ {{ if $labels.instance }}{{ $labels.instance }}{{ else }}{{ $labels.namespace }} (all pods){{ end }} has been down for more than 5 minutes"
 
     - alert: HAproxyProcessStopping
       # A worker draining during a seamless reload reports stopping=1 until
