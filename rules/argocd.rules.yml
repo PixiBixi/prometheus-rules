@@ -1,5 +1,16 @@
 - name: argocd.rules
   rules:
+    # Every other rule here reads controller metrics: without this one, a dead
+    # controller silences them all. Also fires on an install with no Application.
+    - alert: ArgoCDControllerDown
+      expr: absent(argocd_app_info)
+      for: 10m
+      labels:
+        severity: critical
+      annotations:
+        summary: "ArgoCD application controller reports no applications"
+        description: "argocd_app_info has been absent for 10 minutes: the application controller is down or no longer scraped. Nothing is reconciled, and the other ArgoCD application alerts cannot fire."
+
     # Auto-sync converges in minutes: still not Synced after 1h means it is failing every attempt.
     - alert: ArgoCDAppOutOfSync
       expr: |
@@ -25,8 +36,16 @@
         summary: "ArgoCD application {{ $labels.name }} is {{ $labels.health_status }}"
         description: "Application {{ $labels.name }} (project {{ $labels.project }}) has been {{ $labels.health_status }} for 15 minutes."
 
+    # The counter is created at 1 by the first failure, which increase() reads as
+    # 0. The unless branch catches that first one: do not drop it.
     - alert: ArgoCDAppSyncFailed
       expr: |
+        sum by (job, project, name) (
+          argocd_app_sync_total{phase=~"Error|Failed", dry_run="false"}
+          unless
+          argocd_app_sync_total{phase=~"Error|Failed", dry_run="false"} offset 30m
+        ) > 0
+        or
         sum by (job, project, name) (
           increase(argocd_app_sync_total{phase=~"Error|Failed", dry_run="false"}[30m])
         ) > 0
@@ -49,14 +68,32 @@
         summary: "ArgoCD cannot reach cluster {{ $labels.server }}"
         description: "The application controller has had no working connection to cluster {{ $labels.server }} for 10 minutes. Applications targeting it are not reconciled."
 
+    # Not split by repo: the failure counter labels repo with the local clone
+    # path, the request counter with the URL, so the two never match. A single
+    # dead repo leaves its apps Unknown, which ArgoCDAppOutOfSync catches.
     - alert: ArgoCDRepoUnreachable
       expr: |
-        sum by (job, repo) (
-          increase(argocd_git_lsremote_fail_total[15m])
-        ) > 0
+        sum by (job) (increase(argocd_git_lsremote_fail_total[15m]))
+        /
+        sum by (job) (increase(argocd_git_request_total{request_type="ls-remote"}[15m]))
+        > 0.05
+        and
+        sum by (job) (increase(argocd_git_lsremote_fail_total[15m])) > 3
       for: 15m
       labels:
         severity: warning
       annotations:
-        summary: "ArgoCD repo-server cannot reach {{ $labels.repo }}"
-        description: "git ls-remote against {{ $labels.repo }} keeps failing. Applications sourced from it stop seeing new commits."
+        summary: "ArgoCD repo-server fails to reach Git"
+        description: "{{ $value | humanizePercentage }} of git ls-remote calls have failed for 15 minutes. Applications stop seeing new commits. Check the Git server, the repository credentials and the network."
+
+    - alert: ArgoCDApplicationSetError
+      expr: |
+        max by (job, exported_namespace, namespace, name) (
+          argocd_appset_info{resource_update_status="ErrorOccurred"}
+        ) == 1
+      for: 1h
+      labels:
+        severity: warning
+      annotations:
+        summary: "ArgoCD ApplicationSet {{ $labels.name }} is in error"
+        description: "ApplicationSet {{ $labels.name }} has been in ErrorOccurred for 1 hour. Its Applications may not be created or updated, and a missing Application raises no alert. Read the conditions in its .status."
