@@ -138,7 +138,7 @@ tests:
       - series: 'argocd_git_lsremote_fail_total{job="argocd",repo="/tmp/_argocd-repo/x",revision="HEAD",instance="a"}'
         values: '0+1x60'
     alert_rule_test:
-      - alertname: ArgoCDRepoUnreachable
+      - alertname: ArgoCDGitRequestsFailing
         eval_time: 40m
         exp_alerts:
           - exp_labels:
@@ -156,15 +156,41 @@ tests:
       - series: 'argocd_git_lsremote_fail_total{job="argocd",repo="/tmp/_argocd-repo/x",revision="HEAD",instance="a"}'
         values: '0x10 1x11 2x40'
     alert_rule_test:
-      - alertname: ArgoCDRepoUnreachable
+      - alertname: ArgoCDGitRequestsFailing
         eval_time: 25m
         exp_alerts: []
-      - alertname: ArgoCDRepoUnreachable
+      - alertname: ArgoCDGitRequestsFailing
         eval_time: 28m
         exp_alerts: []
-      - alertname: ArgoCDRepoUnreachable
+      - alertname: ArgoCDGitRequestsFailing
         eval_time: 35m
         exp_alerts: []
+
+  - interval: 1m
+    name: a repo whose apps are all Unknown alerts, one with a single broken app does not
+    input_series:
+      - series: 'argocd_app_info{job="argocd",name="a1",project="default",repo="https://git/dead.git",sync_status="Unknown"}'
+        values: '1x60'
+      - series: 'argocd_app_info{job="argocd",name="a2",project="default",repo="https://git/dead.git",sync_status="Unknown"}'
+        values: '1x60'
+      - series: 'argocd_app_info{job="argocd",name="b1",project="default",repo="https://git/ok.git",sync_status="Unknown"}'
+        values: '1x60'
+      - series: 'argocd_app_info{job="argocd",name="b2",project="default",repo="https://git/ok.git",sync_status="Synced"}'
+        values: '1x60'
+    alert_rule_test:
+      - alertname: ArgoCDRepoUnreachable
+        eval_time: 10m
+        exp_alerts: []
+      - alertname: ArgoCDRepoUnreachable
+        eval_time: 30m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: argocd
+              repo: https://git/dead.git
+            exp_annotations:
+              summary: "ArgoCD cannot read https://git/dead.git"
+              description: "All 2 application(s) sourced from https://git/dead.git have had an Unknown sync status for 15 minutes, so new commits are not deployed. Check the repository URL and credentials, then .status.conditions on one Application."
 
   - interval: 1m
     name: the first failed sync of an app alerts although its counter is created at 1

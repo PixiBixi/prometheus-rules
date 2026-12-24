@@ -68,10 +68,24 @@
         summary: "ArgoCD cannot reach cluster {{ $labels.server }}"
         description: "The application controller has had no working connection to cluster {{ $labels.server }} for 10 minutes. Applications targeting it are not reconciled."
 
-    # Not split by repo: the failure counter labels repo with the local clone
-    # path, the request counter with the URL, so the two never match. A single
-    # dead repo leaves its apps Unknown, which ArgoCDAppOutOfSync catches.
+    # Read from the applications: argocd_git_lsremote_fail_total labels repo with
+    # the local clone path, not the URL. An unreadable repo turns all of its apps
+    # Unknown, a broken manifest only one.
     - alert: ArgoCDRepoUnreachable
+      expr: |
+        count by (job, repo) (argocd_app_info{sync_status="Unknown"})
+        ==
+        count by (job, repo) (argocd_app_info)
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: "ArgoCD cannot read {{ $labels.repo }}"
+        description: "All {{ $value }} application(s) sourced from {{ $labels.repo }} have had an Unknown sync status for 15 minutes, so new commits are not deployed. Check the repository URL and credentials, then .status.conditions on one Application."
+
+    # Server-wide: catches a Git server that fails part of the calls, which
+    # leaves no repo fully Unknown.
+    - alert: ArgoCDGitRequestsFailing
       expr: |
         sum by (job) (increase(argocd_git_lsremote_fail_total[15m]))
         /
