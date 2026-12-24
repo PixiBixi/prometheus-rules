@@ -97,3 +97,27 @@ tests:
       - alertname: KafkaConsumerGroupPartitionSkew
         eval_time: 1h
         exp_alerts: []
+
+  - interval: 1m
+    name: a healthy cluster does not hide the same group stalled on another one
+    input_series:
+      - series: 'kafka_consumergroup_lag{job="k1",consumergroup="g",topic="t",partition="0"}'
+        values: '5000x60'
+      - series: 'kafka_consumergroup_current_offset{job="k1",consumergroup="g",topic="t",partition="0"}'
+        values: '100x60'
+      - series: 'kafka_consumergroup_lag{job="k2",consumergroup="g",topic="t",partition="0"}'
+        values: '0x60'
+      - series: 'kafka_consumergroup_current_offset{job="k2",consumergroup="g",topic="t",partition="0"}'
+        values: '0+100x60'
+    alert_rule_test:
+      - alertname: KafkaConsumerGroupPartitionStalled
+        eval_time: 50m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+              job: "k1"
+              consumergroup: "g"
+              topic: "t"
+            exp_annotations:
+              summary: "Consumer group g is stuck on t"
+              description: "At least one partition committed no offset for 15m, worst backlog 5000 messages."
