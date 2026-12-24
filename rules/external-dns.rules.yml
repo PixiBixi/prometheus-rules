@@ -11,3 +11,18 @@
       annotations:
         summary: "external-dns failing to reconcile ({{ $labels.namespace }})"
         description: "external-dns in {{ $labels.namespace }} reports {{ $value }} consecutive failed reconciliations. DNS records are no longer created, updated or deleted. Check the DNS provider credentials and API quota."
+
+    # A hung controller fails nothing, so the soft error gauge stays at 0. The
+    # unless avoids a second page when the errors already explain the staleness.
+    # 15m suits the default 1m --interval: raise it with a longer interval.
+    - alert: ExternalDnsSyncStale
+      expr: |
+        time() - max by (job, namespace) (external_dns_controller_last_sync_timestamp_seconds) > 900
+        unless on (job, namespace)
+        max by (job, namespace) (external_dns_controller_consecutive_soft_errors) > 0
+      for: 5m
+      labels:
+        severity: critical
+      annotations:
+        summary: "external-dns has stopped syncing ({{ $labels.namespace }})"
+        description: "The last successful sync of external-dns in {{ $labels.namespace }} was {{ $value | humanizeDuration }} ago, with no reconciliation error reported. The loop is probably hung: restart the pod."

@@ -1,13 +1,26 @@
 - name: thanos.rules
   rules:
+    # Below half: a single replica of a redundant component is ThanosReplicaDown.
     - alert: ThanosComponentDown
-      expr: up{job=~".*thanos.*"} == 0
+      expr: avg by (job, namespace) (up{job=~".*thanos.*"}) < 0.5
       for: 20m
       labels:
         severity: critical
       annotations:
         summary: "Thanos component {{ $labels.job }} is down"
-        description: "Thanos target {{ $labels.job }} ({{ $labels.instance }}) has failed its scrape for 20 minutes. The process is down or unreachable."
+        description: "{{ $value | humanizePercentage }} of the {{ $labels.job }} targets have been up for the last 20 minutes. The processes are down or unreachable."
+
+    - alert: ThanosReplicaDown
+      expr: |
+        up{job=~".*thanos.*"} == 0
+        and on (job, namespace)
+        avg by (job, namespace) (up{job=~".*thanos.*"}) >= 0.5
+      for: 2h
+      labels:
+        severity: warning
+      annotations:
+        summary: "Thanos replica {{ $labels.instance }} is down"
+        description: "Thanos target {{ $labels.job }} ({{ $labels.instance }}) has failed its scrape for 2 hours. The other replicas still serve, with less redundancy."
 
     - alert: ThanosStatusUnhealthy
       expr: thanos_status{check="healthy"} == 0
@@ -19,13 +32,18 @@
         description: "Thanos {{ $labels.component }} on {{ $labels.instance }} has been reporting an unhealthy status for 30 minutes. The process runs but flagged an internal error."
 
     - alert: ThanosQueryIsDown
-      expr: sum by (job) (up{job=~".*thanos.*query.*"}) == 0
+      # absent() covers the job leaving service discovery: no up series is left
+      # to be 0.
+      expr: |
+        sum by (job) (up{job=~".*thanos.*query.*"}) == 0
+        or
+        absent(up{job=~".*thanos.*query.*"})
       for: 20m
       labels:
         severity: critical
       annotations:
-        summary: "Thanos Query {{ $labels.job }} has no healthy instance"
-        description: "Every instance of {{ $labels.job }} has been down for 20 minutes. All queries fail until one returns."
+        summary: "Thanos Query{{ if $labels.job }} {{ $labels.job }}{{ end }} has no healthy instance"
+        description: "Every instance of {{ if $labels.job }}{{ $labels.job }}{{ else }}Thanos Query{{ end }} has been down for 20 minutes. All queries fail until one returns."
 
     - alert: ThanosQueryNoStoreConnections
       expr: sum by (job, instance) (thanos_store_nodes_grpc_connections{job=~".*thanos.*query.*"}) == 0

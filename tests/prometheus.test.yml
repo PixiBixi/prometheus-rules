@@ -264,3 +264,57 @@ tests:
       - eval_time: 2m
         alertname: PrometheusAlertmanagerNotificationFailing
         exp_alerts: []
+
+  - interval: 1m
+    name: an instance with targets that appends no sample pages
+    input_series:
+      - series: 'prometheus_tsdb_head_samples_appended_total{job="prometheus",instance="p1",type="float"}'
+        values: '500x40'
+      - series: 'prometheus_target_metadata_cache_entries{job="prometheus",instance="p1",scrape_job="x"}'
+        values: '10x40'
+    alert_rule_test:
+      - alertname: PrometheusNotIngestingSamples
+        eval_time: 30m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+              job: "prometheus"
+              instance: "p1"
+            exp_annotations:
+              summary: "Prometheus is not ingesting samples (instance p1)"
+              description: "p1 has active targets but has appended no sample for 10 minutes. Its alerts and graphs are blind. Check the disk, the TSDB and the logs."
+
+  - interval: 1m
+    name: an instance that ingests, or has no target, stays quiet
+    input_series:
+      - series: 'prometheus_tsdb_head_samples_appended_total{job="prometheus",instance="p1",type="float"}'
+        values: '0+500x40'
+      - series: 'prometheus_target_metadata_cache_entries{job="prometheus",instance="p1",scrape_job="x"}'
+        values: '10x40'
+      - series: 'prometheus_tsdb_head_samples_appended_total{job="prometheus",instance="p2",type="float"}'
+        values: '500x40'
+      - series: 'prometheus_target_metadata_cache_entries{job="prometheus",instance="p2",scrape_job="x"}'
+        values: '0x40'
+    alert_rule_test:
+      - alertname: PrometheusNotIngestingSamples
+        eval_time: 30m
+        exp_alerts: []
+
+  - interval: 1m
+    name: sustained Kubernetes discovery failures warn, a single one does not
+    input_series:
+      - series: 'prometheus_sd_kubernetes_failures_total{job="prometheus",instance="p1"}'
+        values: '0+1x40'
+      - series: 'prometheus_sd_kubernetes_failures_total{job="prometheus",instance="p2"}'
+        values: '0x5 1x35'
+    alert_rule_test:
+      - alertname: PrometheusKubernetesSDFailures
+        eval_time: 30m
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              job: "prometheus"
+              instance: "p1"
+            exp_annotations:
+              summary: "Prometheus Kubernetes service discovery failing (instance p1)"
+              description: "WATCH/LIST requests from p1 to the Kubernetes API keep failing. New pods are not scraped. Check the RBAC of the service account and the API server."

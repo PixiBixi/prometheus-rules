@@ -379,3 +379,73 @@ tests:
       - alertname: HAproxyProcessConnectionsNearHardMaxCritical
         eval_time: 20m
         exp_alerts: []
+
+  - interval: 1m
+    name: a pod replaced by a rollout does not page
+    input_series:
+      - series: 'up{job="haproxy",instance="old",namespace="lb",pod="old"}'
+        values: '1x30 stale'
+      - series: 'up{job="haproxy",instance="new",namespace="lb",pod="new"}'
+        values: '_x28 1x90'
+    alert_rule_test:
+      - alertname: HAproxyDown
+        eval_time: 45m
+        exp_alerts: []
+      - alertname: HAproxyDown
+        eval_time: 70m
+        exp_alerts: []
+
+  - interval: 1m
+    name: every pod vanishing pages once for the job
+    input_series:
+      - series: 'up{job="haproxy",instance="p1",namespace="lb",pod="p1"}'
+        values: '1x30 stale'
+      - series: 'up{job="haproxy",instance="p2",namespace="lb",pod="p2"}'
+        values: '1x30 stale'
+    alert_rule_test:
+      - alertname: HAproxyDown
+        eval_time: 50m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+              job: "haproxy"
+              namespace: "lb"
+            exp_annotations:
+              summary: "HAProxy scrape target down - haproxy @ lb (all pods)"
+              description: "haproxy @ lb (all pods) has been down for more than 5 minutes"
+
+  - interval: 1m
+    name: a crashed pod and a vanished host still page by instance
+    input_series:
+      - series: 'up{job="haproxy",instance="p1",namespace="lb",pod="p1"}'
+        values: '0x60'
+      - series: 'up{job="haproxy",instance="lb1"}'
+        values: '1x30 stale'
+    alert_rule_test:
+      - alertname: HAproxyDown
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+              job: "haproxy"
+              instance: "p1"
+            exp_annotations:
+              summary: "HAProxy scrape target down - haproxy @ p1"
+              description: "haproxy @ p1 has been down for more than 5 minutes"
+      - alertname: HAproxyDown
+        eval_time: 50m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+              job: "haproxy"
+              instance: "p1"
+            exp_annotations:
+              summary: "HAProxy scrape target down - haproxy @ p1"
+              description: "haproxy @ p1 has been down for more than 5 minutes"
+          - exp_labels:
+              severity: "critical"
+              job: "haproxy"
+              instance: "lb1"
+            exp_annotations:
+              summary: "HAProxy scrape target down - haproxy @ lb1"
+              description: "haproxy @ lb1 has been down for more than 5 minutes"

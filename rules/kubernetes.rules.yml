@@ -182,7 +182,8 @@
         description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has failed and has not been rolled back"
 
     - alert: KubernetesStatefulsetDown
-      expr: kube_statefulset_replicas != kube_statefulset_status_replicas_ready > 0
+      # No ready replica at all: a partial loss is KubernetesStatefulsetReplicasMismatch.
+      expr: kube_statefulset_replicas > 0 and kube_statefulset_status_replicas_ready == 0
       # A StatefulSet rolls pod by pod and routinely exceeds a minute; for: 1m
       # paged on every normal deployment.
       for: 10m
@@ -190,10 +191,12 @@
         severity: critical
       annotations:
         summary: "Kubernetes StatefulSet down ({{ $labels.namespace }}/{{ $labels.statefulset }})"
-        description: "StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} has replicas down"
+        description: "StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} has no ready replica"
 
     - alert: KubernetesStatefulsetReplicasMismatch
-      expr: kube_statefulset_status_replicas_ready != kube_statefulset_status_replicas
+      # Against the spec, not status_replicas: pods that were never created count
+      # as missing. Zero ready is left to KubernetesStatefulsetDown.
+      expr: (kube_statefulset_status_replicas_ready > 0) != kube_statefulset_replicas
       for: 10m
       labels:
         severity: warning

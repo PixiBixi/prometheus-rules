@@ -415,3 +415,77 @@ tests:
             exp_annotations:
               summary: "AS - XDR lag to dc1 from c"
               description: "XDR lag from c to dc1 is 11m 40s (> 10m). The remote datacenter is the fallback for losing a cluster."
+
+  - interval: 1m
+    name: a breached high watermark warns
+    input_series:
+      - series: 'aerospike_namespace_hwm_breached{cluster_name="c",ns="n",service="s1"}'
+        values: '1x10'
+    alert_rule_test:
+      - alertname: AerospikeHighWatermarkBreached
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              cluster_name: "c"
+              ns: "n"
+              service: "s1"
+            exp_annotations:
+              summary: "AS - High watermark breached for n @ s1"
+              description: "n on s1 (c) is above its high watermark: records are evicted before their TTL. Add capacity or lower the TTL."
+
+  - interval: 1m
+    name: every nsup cycle overrunning its period warns
+    input_series:
+      - series: 'aerospike_namespace_nsup_cycle_duration{cluster_name="c",ns="n",service="s1"}'
+        values: '180x120'
+      - series: 'aerospike_namespace_nsup_period{cluster_name="c",ns="n",service="s1"}'
+        values: '120x120'
+    alert_rule_test:
+      - alertname: AerospikeNsupFallingBehind
+        eval_time: 100m
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              cluster_name: "c"
+              ns: "n"
+            exp_annotations:
+              summary: "AS - Namespace supervisor falling behind for n @ c"
+              description: "Every expiration cycle of the last hour took at least 1.5x nsup-period. Expired records pile up and use storage. Raise nsup-threads or nsup-period."
+
+  - interval: 1m
+    name: one long nsup cycle, or a disabled nsup, stays quiet
+    input_series:
+      - series: 'aerospike_namespace_nsup_cycle_duration{cluster_name="c",ns="n",service="s1"}'
+        values: '10x60 180x20 10x40'
+      - series: 'aerospike_namespace_nsup_period{cluster_name="c",ns="n",service="s1"}'
+        values: '120x120'
+      - series: 'aerospike_namespace_nsup_cycle_duration{cluster_name="off",ns="n",service="s2"}'
+        values: '180x120'
+      - series: 'aerospike_namespace_nsup_period{cluster_name="off",ns="n",service="s2"}'
+        values: '0x120'
+    alert_rule_test:
+      - alertname: AerospikeNsupFallingBehind
+        eval_time: 80m
+        exp_alerts: []
+      - alertname: AerospikeNsupFallingBehind
+        eval_time: 100m
+        exp_alerts: []
+
+  - interval: 1m
+    name: a clock-skew stop-writes threshold is not read as a skew
+    input_series:
+      - series: 'aerospike_node_stats_cluster_clock_skew_stop_writes_sec{cluster_name="c",service="s1"}'
+        values: '45x30'
+      - series: 'aerospike_node_stats_cluster_clock_skew_ms{cluster_name="c",service="s1"}'
+        values: '1x30'
+    alert_rule_test:
+      - alertname: ClockAreUnsync
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: ClockAreUnsyncCritical
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: AerospikeNodeClockSkew
+        eval_time: 20m
+        exp_alerts: []

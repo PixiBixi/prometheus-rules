@@ -1,6 +1,7 @@
 # Argo CD (argoproj/argo-cd, master v3.x). Native exporter: application-controller
-# (:8082) and repo-server (:8084) expose these directly. Names and HELP are taken
-# from controller/metrics and reposerver/metrics; label values are examples.
+# (:8082), repo-server (:8084) and applicationset-controller (:8080) expose these
+# directly. Names and HELP are taken from controller/metrics, reposerver/metrics
+# and applicationset/metrics; label values are examples.
 # HELP argocd_app_info Information about application.
 # TYPE argocd_app_info gauge
 argocd_app_info{autosync_enabled="true",dest_namespace="example-namespace",dest_server="https://kubernetes.default.svc",health_status="Healthy",hydrator_status="",name="example-app",namespace="argocd",operation="",phase="",project="default",repo="https://example.com/org/repo.git",sync_status="Synced"} 1
@@ -87,3 +88,9 @@ argocd_git_request_duration_seconds_count{repo="https://example.com/org/repo.git
 # HELP argocd_repo_pending_request_total Number of pending requests requiring repository lock
 # TYPE argocd_repo_pending_request_total gauge
 argocd_repo_pending_request_total{repo="https://example.com/org/repo.git"} 0
+# HELP argocd_appset_info Information about applicationset
+# TYPE argocd_appset_info gauge
+argocd_appset_info{name="example-appset",namespace="argocd",resource_update_status="ApplicationSetUpToDate"} 1
+# HELP argocd_appset_owned_applications Number of applications owned by the applicationset
+# TYPE argocd_appset_owned_applications gauge
+argocd_appset_owned_applications{name="example-appset",namespace="argocd"} 3

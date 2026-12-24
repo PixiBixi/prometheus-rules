@@ -131,28 +131,133 @@ tests:
         exp_alerts: []
 
   - interval: 1m
-    name: a failing ls-remote on a repo alerts
+    name: a tenth of ls-remote calls failing alerts, the two repo labels never match
     input_series:
-      - series: 'argocd_git_lsremote_fail_total{job="argocd",repo="https://git/r.git",revision="HEAD",instance="a"}'
-        values: '0x5 1+1x40'
+      - series: 'argocd_git_request_total{job="argocd",repo="https://git/r.git",request_type="ls-remote",instance="a"}'
+        values: '0+10x60'
+      - series: 'argocd_git_lsremote_fail_total{job="argocd",repo="/tmp/_argocd-repo/x",revision="HEAD",instance="a"}'
+        values: '0+1x60'
     alert_rule_test:
+      - alertname: ArgoCDGitRequestsFailing
+        eval_time: 40m
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              job: "argocd"
+            exp_annotations:
+              summary: "ArgoCD repo-server fails to reach Git"
+              description: "10% of git ls-remote calls have failed for 15 minutes. Applications stop seeing new commits. Check the Git server, the repository credentials and the network."
+
+  - interval: 1m
+    name: two isolated ls-remote failures stay quiet, even at a low call rate
+    input_series:
+      - series: 'argocd_git_request_total{job="argocd",repo="https://git/r.git",request_type="ls-remote",instance="a"}'
+        values: '0+1x60'
+      - series: 'argocd_git_lsremote_fail_total{job="argocd",repo="/tmp/_argocd-repo/x",revision="HEAD",instance="a"}'
+        values: '0x10 1x11 2x40'
+    alert_rule_test:
+      - alertname: ArgoCDGitRequestsFailing
+        eval_time: 25m
+        exp_alerts: []
+      - alertname: ArgoCDGitRequestsFailing
+        eval_time: 28m
+        exp_alerts: []
+      - alertname: ArgoCDGitRequestsFailing
+        eval_time: 35m
+        exp_alerts: []
+
+  - interval: 1m
+    name: a repo whose apps are all Unknown alerts, one with a single broken app does not
+    input_series:
+      - series: 'argocd_app_info{job="argocd",name="a1",project="default",repo="https://git/dead.git",sync_status="Unknown"}'
+        values: '1x60'
+      - series: 'argocd_app_info{job="argocd",name="a2",project="default",repo="https://git/dead.git",sync_status="Unknown"}'
+        values: '1x60'
+      - series: 'argocd_app_info{job="argocd",name="b1",project="default",repo="https://git/ok.git",sync_status="Unknown"}'
+        values: '1x60'
+      - series: 'argocd_app_info{job="argocd",name="b2",project="default",repo="https://git/ok.git",sync_status="Synced"}'
+        values: '1x60'
+    alert_rule_test:
+      - alertname: ArgoCDRepoUnreachable
+        eval_time: 10m
+        exp_alerts: []
       - alertname: ArgoCDRepoUnreachable
         eval_time: 30m
         exp_alerts:
           - exp_labels:
               severity: warning
               job: argocd
-              repo: https://git/r.git
+              repo: https://git/dead.git
             exp_annotations:
-              summary: "ArgoCD repo-server cannot reach https://git/r.git"
-              description: "git ls-remote against https://git/r.git keeps failing. Applications sourced from it stop seeing new commits."
+              summary: "ArgoCD cannot read https://git/dead.git"
+              description: "All 2 application(s) sourced from https://git/dead.git have had an Unknown sync status for 15 minutes, so new commits are not deployed. Check the repository URL and credentials, then .status.conditions on one Application."
 
   - interval: 1m
-    name: a repo with no ls-remote failures does not alert
+    name: the first failed sync of an app alerts although its counter is created at 1
     input_series:
-      - series: 'argocd_git_lsremote_fail_total{job="argocd",repo="https://git/r.git",revision="HEAD",instance="a"}'
-        values: '0x40'
+      - series: 'argocd_app_sync_total{job="argocd",name="web",project="default",phase="Failed",dry_run="false",instance="a"}'
+        values: '_x10 1x60'
     alert_rule_test:
-      - alertname: ArgoCDRepoUnreachable
+      - alertname: ArgoCDAppSyncFailed
+        eval_time: 25m
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              job: "argocd"
+              name: "web"
+              project: "default"
+            exp_annotations:
+              summary: "ArgoCD sync of web failed"
+              description: "Application web (project default) had 1 failed sync operations in the last 30 minutes."
+      - alertname: ArgoCDAppSyncFailed
+        eval_time: 60m
+        exp_alerts: []
+
+  - interval: 1m
+    name: a dead controller alerts once its application metrics are gone
+    input_series:
+      - series: 'argocd_app_info{job="argocd",name="web",project="default"}'
+        values: '1x10 stale'
+    alert_rule_test:
+      - alertname: ArgoCDControllerDown
+        eval_time: 8m
+        exp_alerts: []
+      - alertname: ArgoCDControllerDown
         eval_time: 30m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+            exp_annotations:
+              summary: "ArgoCD application controller reports no applications"
+              description: "argocd_app_info has been absent for 10 minutes: the application controller is down or no longer scraped. Nothing is reconciled, and the other ArgoCD application alerts cannot fire."
+
+  - interval: 1m
+    name: an ApplicationSet in error for over 1h alerts
+    input_series:
+      - series: 'argocd_appset_info{job="argocd",namespace="argocd",name="set",resource_update_status="ErrorOccurred"}'
+        values: '1x90'
+    alert_rule_test:
+      - alertname: ArgoCDApplicationSetError
+        eval_time: 30m
+        exp_alerts: []
+      - alertname: ArgoCDApplicationSetError
+        eval_time: 80m
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              job: "argocd"
+              namespace: "argocd"
+              name: "set"
+            exp_annotations:
+              summary: "ArgoCD ApplicationSet set is in error"
+              description: "ApplicationSet set has been in ErrorOccurred for 1 hour. Its Applications may not be created or updated, and a missing Application raises no alert. Read the conditions in its .status."
+
+  - interval: 1m
+    name: an up-to-date ApplicationSet does not alert
+    input_series:
+      - series: 'argocd_appset_info{job="argocd",namespace="argocd",name="set",resource_update_status="ApplicationSetUpToDate"}'
+        values: '1x90'
+    alert_rule_test:
+      - alertname: ArgoCDApplicationSetError
+        eval_time: 80m
         exp_alerts: []

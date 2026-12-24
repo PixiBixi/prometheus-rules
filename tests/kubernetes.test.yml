@@ -384,3 +384,98 @@ tests:
       - alertname: KubernetesVolumeOutOfDiskSpace
         eval_time: 6m
         exp_alerts: []
+
+  - interval: 1m
+    name: one StatefulSet replica missing out of 5 warns without paging
+    input_series:
+      - series: 'kube_statefulset_replicas{namespace="n",statefulset="s"}'
+        values: '5x30'
+      - series: 'kube_statefulset_status_replicas{namespace="n",statefulset="s"}'
+        values: '5x30'
+      - series: 'kube_statefulset_status_replicas_ready{namespace="n",statefulset="s"}'
+        values: '4x30'
+    alert_rule_test:
+      - alertname: KubernetesStatefulsetDown
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: KubernetesStatefulsetReplicasMismatch
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              namespace: "n"
+              statefulset: "s"
+            exp_annotations:
+              summary: "Kubernetes StatefulSet replicas mismatch (n/s)"
+              description: "StatefulSet n/s does not match the expected number of replicas"
+
+  - interval: 1m
+    name: StatefulSet pods that were never created count as missing
+    input_series:
+      - series: 'kube_statefulset_replicas{namespace="n",statefulset="s"}'
+        values: '5x30'
+      - series: 'kube_statefulset_status_replicas{namespace="n",statefulset="s"}'
+        values: '3x30'
+      - series: 'kube_statefulset_status_replicas_ready{namespace="n",statefulset="s"}'
+        values: '3x30'
+    alert_rule_test:
+      - alertname: KubernetesStatefulsetDown
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: KubernetesStatefulsetReplicasMismatch
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              namespace: "n"
+              statefulset: "s"
+            exp_annotations:
+              summary: "Kubernetes StatefulSet replicas mismatch (n/s)"
+              description: "StatefulSet n/s does not match the expected number of replicas"
+
+  - interval: 1m
+    name: a StatefulSet with no ready replica pages once
+    input_series:
+      - series: 'kube_statefulset_replicas{namespace="n",statefulset="s"}'
+        values: '3x30'
+      - series: 'kube_statefulset_status_replicas{namespace="n",statefulset="s"}'
+        values: '3x30'
+      - series: 'kube_statefulset_status_replicas_ready{namespace="n",statefulset="s"}'
+        values: '0x30'
+    alert_rule_test:
+      - alertname: KubernetesStatefulsetDown
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+              namespace: "n"
+              statefulset: "s"
+            exp_annotations:
+              summary: "Kubernetes StatefulSet down (n/s)"
+              description: "StatefulSet n/s has no ready replica"
+      - alertname: KubernetesStatefulsetReplicasMismatch
+        eval_time: 20m
+        exp_alerts: []
+
+  - interval: 1m
+    name: a StatefulSet scaled to zero or fully ready stays quiet
+    input_series:
+      - series: 'kube_statefulset_replicas{namespace="n",statefulset="s"}'
+        values: '0x30'
+      - series: 'kube_statefulset_status_replicas{namespace="n",statefulset="s"}'
+        values: '0x30'
+      - series: 'kube_statefulset_status_replicas_ready{namespace="n",statefulset="s"}'
+        values: '0x30'
+      - series: 'kube_statefulset_replicas{namespace="n",statefulset="ok"}'
+        values: '3x30'
+      - series: 'kube_statefulset_status_replicas{namespace="n",statefulset="ok"}'
+        values: '3x30'
+      - series: 'kube_statefulset_status_replicas_ready{namespace="n",statefulset="ok"}'
+        values: '3x30'
+    alert_rule_test:
+      - alertname: KubernetesStatefulsetDown
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: KubernetesStatefulsetReplicasMismatch
+        eval_time: 20m
+        exp_alerts: []

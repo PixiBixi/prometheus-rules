@@ -374,6 +374,27 @@
       annotations:
         summary: "Prometheus scrape body size limit exceeded (instance {{ $labels.instance }})"
         description: "Prometheus is truncating scrape responses that exceed the body size limit ({{ $value | humanize }} scrapes/s). The exporter may be too verbose."
+    - alert: PrometheusNotIngestingSamples
+      # An instance that ingests nothing cannot see its own metrics: evaluate
+      # this from another Prometheus, or from Thanos Rule.
+      expr: |
+        sum by (job, instance) (rate(prometheus_tsdb_head_samples_appended_total[5m])) <= 0
+        and
+        sum by (job, instance) (prometheus_target_metadata_cache_entries) > 0
+      for: 10m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Prometheus is not ingesting samples (instance {{ $labels.instance }})"
+        description: "{{ $labels.instance }} has active targets but has appended no sample for 10 minutes. Its alerts and graphs are blind. Check the disk, the TSDB and the logs."
+    - alert: PrometheusKubernetesSDFailures
+      expr: sum by (job, instance) (increase(prometheus_sd_kubernetes_failures_total[5m])) > 0
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Prometheus Kubernetes service discovery failing (instance {{ $labels.instance }})"
+        description: "WATCH/LIST requests from {{ $labels.instance }} to the Kubernetes API keep failing. New pods are not scraped. Check the RBAC of the service account and the API server."
     - alert: PrometheusSDFailedConfigs
       expr: prometheus_sd_failed_configs > 0
       for: 1m
