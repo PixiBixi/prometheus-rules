@@ -18,10 +18,9 @@ tests:
               alertname: "ThanosComponentDown"
               severity: "critical"
               job: "thanos-store"
-              instance: "s1"
             exp_annotations:
               summary: "Thanos component thanos-store is down"
-              description: "Thanos target thanos-store (s1) has failed its scrape for 20 minutes. The process is down or unreachable."
+              description: "0% of the thanos-store targets have been up for the last 20 minutes. The processes are down or unreachable."
 
   - interval: 15s
     name: ThanosComponentDown stays quiet when healthy
@@ -853,3 +852,68 @@ tests:
       - alertname: ThanosCompactHalted
         eval_time: 10m
         exp_alerts: []
+
+  - interval: 1m
+    name: one replica down out of 3 warns after 2h and never pages
+    input_series:
+      - series: 'up{job="thanos-query",instance="a"}'
+        values: '0x180'
+      - series: 'up{job="thanos-query",instance="b"}'
+        values: '1x180'
+      - series: 'up{job="thanos-query",instance="c"}'
+        values: '1x180'
+    alert_rule_test:
+      - alertname: ThanosComponentDown
+        eval_time: 150m
+        exp_alerts: []
+      - alertname: ThanosReplicaDown
+        eval_time: 60m
+        exp_alerts: []
+      - alertname: ThanosReplicaDown
+        eval_time: 150m
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              job: "thanos-query"
+              instance: "a"
+            exp_annotations:
+              summary: "Thanos replica a is down"
+              description: "Thanos target thanos-query (a) has failed its scrape for 2 hours. The other replicas still serve, with less redundancy."
+
+  - interval: 1m
+    name: a component below half pages without the replica alert
+    input_series:
+      - series: 'up{job="thanos-query",instance="a"}'
+        values: '0x180'
+      - series: 'up{job="thanos-query",instance="b"}'
+        values: '0x180'
+      - series: 'up{job="thanos-query",instance="c"}'
+        values: '1x180'
+    alert_rule_test:
+      - alertname: ThanosReplicaDown
+        eval_time: 150m
+        exp_alerts: []
+      - alertname: ThanosComponentDown
+        eval_time: 150m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+              job: "thanos-query"
+            exp_annotations:
+              summary: "Thanos component thanos-query is down"
+              description: "33.33% of the thanos-query targets have been up for the last 20 minutes. The processes are down or unreachable."
+
+  - interval: 1m
+    name: Thanos Query leaving service discovery still pages
+    input_series:
+      - series: 'up{job="thanos-query",instance="a"}'
+        values: '1x10 stale'
+    alert_rule_test:
+      - alertname: ThanosQueryIsDown
+        eval_time: 60m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+            exp_annotations:
+              summary: "Thanos Query has no healthy instance"
+              description: "Every instance of Thanos Query has been down for 20 minutes. All queries fail until one returns."
