@@ -33,3 +33,49 @@ tests:
       - alertname: ExternalDnsReconciliationFailing
         eval_time: 15m
         exp_alerts: []
+
+  - interval: 1m
+    name: a hung loop pages although no error is reported
+    input_series:
+      - series: 'external_dns_controller_last_sync_timestamp_seconds{job="external-dns",namespace="external-dns"}'
+        values: '0x60'
+      - series: 'external_dns_controller_consecutive_soft_errors{job="external-dns",namespace="external-dns"}'
+        values: '0x60'
+    alert_rule_test:
+      - alertname: ExternalDnsReconciliationFailing
+        eval_time: 40m
+        exp_alerts: []
+      - alertname: ExternalDnsSyncStale
+        eval_time: 40m
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+              job: "external-dns"
+              namespace: "external-dns"
+            exp_annotations:
+              summary: "external-dns has stopped syncing (external-dns)"
+              description: "The last successful sync of external-dns in external-dns was 40m 0s ago, with no reconciliation error reported. The loop is probably hung: restart the pod."
+
+  - interval: 1m
+    name: a loop that syncs every minute stays quiet
+    input_series:
+      - series: 'external_dns_controller_last_sync_timestamp_seconds{job="external-dns",namespace="external-dns"}'
+        values: '0+60x60'
+      - series: 'external_dns_controller_consecutive_soft_errors{job="external-dns",namespace="external-dns"}'
+        values: '0x60'
+    alert_rule_test:
+      - alertname: ExternalDnsSyncStale
+        eval_time: 40m
+        exp_alerts: []
+
+  - interval: 1m
+    name: a sync that is stale because it errors pages once
+    input_series:
+      - series: 'external_dns_controller_last_sync_timestamp_seconds{job="external-dns",namespace="external-dns"}'
+        values: '0x60'
+      - series: 'external_dns_controller_consecutive_soft_errors{job="external-dns",namespace="external-dns"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - alertname: ExternalDnsSyncStale
+        eval_time: 40m
+        exp_alerts: []
